@@ -167,8 +167,10 @@ fun PlayerScreen(item: Item, fromStart: Boolean) {
         boostWasPaused = s.paused
         if (s.paused) engine?.setPaused(false)
         engine?.setSpeed(2f)
+        // Just the "2×" badge: no seek bar, and the controls get out of the way.
         showToast("2×")
-        peek = true
+        peek = false
+        controls = false // (hideControls is declared further down)
     }
     /** Ends a hold; false when there was none (so the release counts as a press). */
     fun endBoost(): Boolean {
@@ -176,7 +178,6 @@ fun PlayerScreen(item: Item, fromStart: Boolean) {
         engine?.setSpeed(boostFrom)
         if (boostWasPaused) engine?.setPaused(true)
         boosting = false
-        showToast(fmtSpeed(boostFrom))
         return true
     }
     fun showControls() {
