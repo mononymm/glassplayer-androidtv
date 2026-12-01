@@ -71,7 +71,7 @@ class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(ctx, renderers)
             .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http), GlassExtractorsFactory()))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
             .build()
@@ -106,7 +106,9 @@ class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                state.error = error.errorCodeName + (error.message?.let { ": $it" } ?: "")
+                // "Source error" alone says nothing: add what actually failed underneath
+                val cause = generateSequence(error.cause) { it.cause }.mapNotNull { it.message }.firstOrNull()
+                state.error = error.errorCodeName + (error.message?.let { ": $it" } ?: "") + (cause?.let { " ($it)" } ?: "")
             }
         })
     }
