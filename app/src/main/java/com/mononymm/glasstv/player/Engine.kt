@@ -23,7 +23,19 @@ data class LoadRequest(
     val info: MediaInfo,
     /** External (sidecar) subtitles: url, codec, label, language. */
     val externalSubs: List<ExternalSub>,
+    /** Audio and subtitles to turn on when the file opens (what Plex picks for this account). */
+    val pick: TrackPick? = null,
 )
+
+/** Plex's choice of tracks. Embedded tracks by stream number (mpv) and by place among their kind (ExoPlayer). */
+data class TrackPick(val audioIndex: Int?, val audioOrdinal: Int?, val sub: SubPick)
+
+sealed interface SubPick {
+    data object Leave : SubPick
+    data object Off : SubPick
+    data class Embedded(val index: Int, val ordinal: Int) : SubPick
+    data class Sidecar(val label: String) : SubPick
+}
 
 data class ExternalSub(val url: String, val codec: String, val label: String, val language: String?)
 

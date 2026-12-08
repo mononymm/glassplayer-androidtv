@@ -104,8 +104,21 @@ class PlaybackSession(
             ExternalSub(plex.subtitleUrl(it.key!!), it.codec, it.title, it.language)
         }
         startedAt = startMs
-        e.load(LoadRequest(plex.mediaUrl(mi.partKey), startMs, plex.mediaHeaders(), mi, subs))
+        e.load(LoadRequest(plex.mediaUrl(mi.partKey), startMs, plex.mediaHeaders(), mi, subs, plexPick(mi)))
         startReporting(e)
+    }
+
+    /** The tracks Plex picks for this file and account: the choice made in any Plex app, else its language settings. */
+    private fun plexPick(mi: MediaInfo): TrackPick {
+        val embedded = mi.subs.filter { !it.external }
+        val chosen = mi.subs.firstOrNull { it.selected }
+        val sub = when {
+            chosen == null -> if (mi.subs.isEmpty()) SubPick.Leave else SubPick.Off
+            chosen.external -> SubPick.Sidecar(chosen.title)
+            chosen.index != null -> SubPick.Embedded(chosen.index, embedded.indexOf(chosen))
+            else -> SubPick.Leave
+        }
+        return TrackPick(mi.audioIndex, mi.audioOrdinal, sub)
     }
 
     private fun startReporting(e: Engine) {

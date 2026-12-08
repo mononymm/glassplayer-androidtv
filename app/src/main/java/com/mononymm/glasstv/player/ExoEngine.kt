@@ -40,6 +40,9 @@ import java.util.Locale
  * slightly ahead of the (processed) video; [Prefs.subDelayMs] shifts them back.
  */
 @OptIn(UnstableApi::class)
+/** Format id prefix marking sidecar subtitle files (so Plex's pick can find them). */
+private const val SIDECAR = "glass-sidecar:"
+
 class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
     override val choice = EngineChoice.EXO
     override val state = PlayerState()
@@ -159,6 +162,8 @@ class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
     }
 
     override fun load(req: LoadRequest) {
+        // a reload for an added subtitle keeps whatever is playing; a new file follows Plex
+        pendingPick = if (lastReq?.url == req.url) null else req.pick
         lastReq = req
         http.setDefaultRequestProperties(req.headers)
         val subs = req.externalSubs.mapNotNull { s ->
@@ -169,6 +174,7 @@ class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
                 else -> null
             } ?: return@mapNotNull null
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url))
+                .setId(SIDECAR + s.label)
                 .setMimeType(mime)
                 .setLabel(s.label)
                 .setLanguage(s.language)
@@ -214,11 +220,38 @@ class ExoEngine(private val ctx: Context, private val prefs: Prefs) : Engine {
         }
         state.audio = audio
         state.subs = subs
+        pendingPick?.let { if (tracks.groups.isNotEmpty()) { pendingPick = null; applyPick(tracks, it) } }
         pendingSubLabel?.let { want ->
             val match = subs.firstOrNull { it.label.startsWith(want) } ?: return@let
             pendingSubLabel = null
             select(C.TRACK_TYPE_TEXT, match.id)
         }
+    }
+
+    private var pendingPick: TrackPick? = null
+
+    /** Turns on Plex's audio and subtitle choice (or subtitles off). */
+    private fun applyPick(tracks: Tracks, p: TrackPick) {
+        val groups = tracks.groups
+        val audioGroups = groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val textGroups = groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        fun sidecar(g: Tracks.Group) = g.getTrackFormat(0).id?.startsWith(SIDECAR) == true
+        var params = player.trackSelectionParameters.buildUpon()
+        p.audioOrdinal?.let { audioGroups.getOrNull(it) }?.let {
+            params = params.setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, 0))
+        }
+        when (val sp = p.sub) {
+            SubPick.Leave -> {}
+            SubPick.Off -> params = params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            is SubPick.Embedded -> textGroups.filterNot(::sidecar).getOrNull(sp.ordinal)?.let {
+                params = params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, 0))
+            }
+            is SubPick.Sidecar -> textGroups.firstOrNull { it.getTrackFormat(0).id == SIDECAR + sp.label }?.let {
+                params = params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, 0))
+            }
+        }
+        player.trackSelectionParameters = params.build()
+        if (p.sub == SubPick.Off) setCues(emptyList())
     }
 
     private fun select(type: Int, id: String) {

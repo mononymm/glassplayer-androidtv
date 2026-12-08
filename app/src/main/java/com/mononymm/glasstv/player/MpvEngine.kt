@@ -208,6 +208,7 @@ class MpvEngine(private val ctx: Context, private val prefs: Prefs) : Engine, MP
         loaded?.externalSubs?.forEach { s ->
             m.command(arrayOf("sub-add", s.url, "auto", s.label, s.language ?: ""))
         }
+        loaded?.pick?.let { applyPick(m, it) }
         // Prefer a styled (full) English track over "signs & songs" when nothing was chosen.
         refreshTracks()
     }
@@ -247,6 +248,29 @@ class MpvEngine(private val ctx: Context, private val prefs: Prefs) : Engine, MP
         m.removeObserver(this)
         runCatching { m.command(arrayOf("stop")) }
         runCatching { m.destroy() }
+    }
+
+    /** Turns on Plex's audio and subtitle choice (or subtitles off). */
+    private fun applyPick(m: MPVLib, p: TrackPick) {
+        val n = m.getPropertyInt("track-list/count") ?: 0
+        fun find(type: String, match: (Int) -> Boolean): Int? {
+            for (i in 0 until n) {
+                if (m.getPropertyString("track-list/$i/type") != type) continue
+                if (match(i)) return m.getPropertyInt("track-list/$i/id")
+            }
+            return null
+        }
+        fun embedded(i: Int) = m.getPropertyBoolean("track-list/$i/external") != true
+        p.audioIndex?.let { a -> find("audio") { embedded(it) && m.getPropertyInt("track-list/$it/ff-index") == a } }
+            ?.let { m.setPropertyString("aid", it.toString()) }
+        when (val sp = p.sub) {
+            SubPick.Leave -> {}
+            SubPick.Off -> m.setPropertyString("sid", "no")
+            is SubPick.Embedded -> find("sub") { embedded(it) && m.getPropertyInt("track-list/$it/ff-index") == sp.index }
+                ?.let { m.setPropertyString("sid", it.toString()) }
+            is SubPick.Sidecar -> find("sub") { !embedded(it) && m.getPropertyString("track-list/$it/title") == sp.label }
+                ?.let { m.setPropertyString("sid", it.toString()) }
+        }
     }
 
     private fun refreshTracks() {

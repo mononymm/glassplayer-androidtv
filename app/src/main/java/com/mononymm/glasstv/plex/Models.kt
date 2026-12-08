@@ -125,6 +125,8 @@ data class SubTrack(
     val key: String?,
     val forced: Boolean,
     val selected: Boolean,
+    /** Stream number inside the file (null for sidecar files). */
+    val index: Int? = null,
 ) {
     val styled get() = codec == "ass" || codec == "ssa"
 }
@@ -170,6 +172,9 @@ data class MediaInfo(
     val audioChannels: Int? = null,
     /** File name without folder or extension (sent to the server's subtitle search). */
     val fileName: String? = null,
+    /** The audio track Plex picks for this account: stream number, and its place among the audio tracks. */
+    val audioIndex: Int? = null,
+    val audioOrdinal: Int? = null,
 ) {
     val hasStyledSubs get() = subs.any { it.styled }
 
@@ -213,6 +218,7 @@ data class MediaInfo(
                     key = it.str("key"),
                     forced = it.optBoolean("forced"),
                     selected = it.optBoolean("selected"),
+                    index = if (it.str("key") != null) null else it.int("index"),
                 )
             }
             val chapters = o.arr("Chapter").map {
@@ -236,6 +242,8 @@ data class MediaInfo(
                 sizeBytes = part.long("size"),
                 audioChannels = audio?.int("channels") ?: media.int("audioChannels"),
                 fileName = part.str("file")?.substringAfterLast('/')?.substringAfterLast('\\')?.substringBeforeLast('.'),
+                audioIndex = audio?.int("index"),
+                audioOrdinal = streams.filter { it.int("streamType") == 2 }.indexOf(audio).takeIf { it >= 0 },
             )
         }
     }
